@@ -1,0 +1,2385 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Тянь-Шань Мото Гонки 3D — Tian Shan Moto Racing 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "cannon-es": "https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #070d19;
+      color: #f8fafc;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 1;
+    }
+
+    .font-display {
+      font-family: 'Orbitron', 'Inter', sans-serif;
+    }
+
+    /* Сенсорные кнопки управления для телефонов и планшетов */
+    #mobile-controls {
+      position: fixed;
+      bottom: 88px;
+      left: 14px;
+      right: 14px;
+      z-index: 15;
+      display: none;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+
+    @media (pointer: coarse), (max-width: 860px) {
+      #mobile-controls.active-touch {
+        display: flex;
+      }
+    }
+
+    .touch-cluster {
+      display: flex;
+      gap: 12px;
+      pointer-events: auto;
+    }
+
+    .touch-btn {
+      width: 74px;
+      height: 74px;
+      border-radius: 20px;
+      background: linear-gradient(180deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.92));
+      border: 2px solid rgba(148, 163, 184, 0.38);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+      touch-action: none;
+      transition: transform 0.08s ease, border-color 0.12s ease;
+    }
+
+    .touch-btn:active, .touch-btn.pressed {
+      transform: scale(0.92);
+      border-color: #38bdf8;
+      background: rgba(2, 132, 199, 0.65);
+    }
+
+    .touch-btn.gas {
+      width: 88px;
+      height: 82px;
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.88), rgba(4, 120, 87, 0.92));
+      border-color: #6ee7b7;
+    }
+
+    .touch-btn.brake {
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.85), rgba(153, 27, 27, 0.92));
+      border-color: #fca5a5;
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Всплывающее уведомление (без alert/confirm) -->
+  <div id="toast-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none hidden transition-all duration-200">
+    <div id="toast-text" class="px-5 py-2.5 rounded-full bg-slate-900/95 border border-sky-400/60 text-sky-200 text-sm font-bold shadow-2xl backdrop-blur-md"></div>
+  </div>
+
+  <!-- Обратный отсчёт старта гонки -->
+  <div id="countdown-overlay" class="fixed inset-0 z-30 pointer-events-none hidden flex items-center justify-center">
+    <div id="countdown-num" class="font-display text-7xl sm:text-9xl font-black text-amber-400 drop-shadow-[0_10px_30px_rgba(0,0,0,0.85)]">3</div>
+  </div>
+
+  <!-- HUD во время гонки -->
+  <div id="hud" class="fixed inset-0 z-10 pointer-events-none hidden">
+    <div class="p-3 sm:p-4 flex flex-wrap items-start justify-between gap-2">
+      <!-- Телеметрия гонки -->
+      <div class="flex flex-wrap gap-2 pointer-events-auto">
+        <div class="bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl px-3.5 py-2 min-w-[78px]">
+          <div id="lbl-pos" class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">ПОЗИЦИЯ</div>
+          <div class="font-display text-xl sm:text-2xl font-black text-sky-400">
+            <span id="hud-pos">1</span><span class="text-xs text-slate-400 font-sans">/12</span>
+          </div>
+        </div>
+        <div class="bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl px-3.5 py-2 min-w-[74px]">
+          <div id="lbl-lap" class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">КРУГ</div>
+          <div class="font-display text-xl sm:text-2xl font-black text-white">
+            <span id="hud-lap">1</span><span class="text-xs text-slate-400 font-sans">/3</span>
+          </div>
+        </div>
+        <div class="bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl px-3.5 py-2 min-w-[96px]">
+          <div id="lbl-time" class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">ВРЕМЯ</div>
+          <div id="hud-time" class="font-display text-lg sm:text-xl font-black text-cyan-300">00:00.0</div>
+        </div>
+        <div class="bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl px-3.5 py-2 min-w-[82px]">
+          <div id="lbl-coins" class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">МОНЕТЫ</div>
+          <div id="hud-coins" class="font-display text-lg sm:text-xl font-black text-amber-400">0</div>
+        </div>
+      </div>
+
+      <!-- Кнопки HUD и счётчик FPS -->
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-auto">
+        <div id="fps-counter" title="Тройной тап для входа владельца" class="cursor-pointer bg-slate-950/85 hover:bg-slate-900 border border-emerald-400/35 text-emerald-300 font-display text-xs font-extrabold px-3 py-2 rounded-xl">
+          FPS: 125
+        </div>
+        <button id="btn-sound" class="bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-white text-xs font-bold px-3 py-2 rounded-xl cursor-pointer transition">
+          🔊 <span id="txt-sound">Звук</span>
+        </button>
+        <button id="btn-cam" class="bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-white text-xs font-bold px-3 py-2 rounded-xl cursor-pointer transition">
+          📷 <span id="txt-cam">Камера (C)</span>
+        </button>
+        <button id="btn-gyro" class="bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-white text-xs font-bold px-3 py-2 rounded-xl cursor-pointer transition">
+          📱 <span id="txt-gyro">Гироскоп: ВЫКЛ</span>
+        </button>
+        <button id="btn-reset" class="bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-amber-300 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer transition">
+          ↺ <span id="txt-reset">Сброс (R)</span>
+        </button>
+        <button id="btn-admin-hud" class="hidden bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400 text-amber-300 text-xs font-extrabold px-3 py-2 rounded-xl cursor-pointer transition">
+          👑 Admin
+        </button>
+        <button id="btn-menu" class="bg-rose-950/80 hover:bg-rose-900/90 border border-rose-500/40 text-rose-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer transition">
+          ✕ <span id="txt-menu">Меню</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Спидометр и мини-карта -->
+    <div class="fixed bottom-3 sm:bottom-4 left-3 sm:left-4 flex items-end gap-3">
+      <div class="bg-slate-950/85 backdrop-blur-md border-l-4 border-sky-400 border border-white/10 rounded-2xl px-4 py-2.5 shadow-xl">
+        <div id="hud-speed" class="font-display text-3xl sm:text-5xl font-black text-white leading-none">0</div>
+        <div id="txt-kmh" class="text-[10px] font-extrabold tracking-wider text-sky-400 mt-1">КМ/Ч • ГОРНЫЙ РЕЖИМ</div>
+        <div class="w-28 sm:w-36 h-1.5 bg-slate-800 rounded-full overflow-hidden mt-2">
+          <div id="hud-speed-bar" class="h-full bg-gradient-to-r from-emerald-400 via-sky-400 to-amber-400 transition-all duration-75" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fixed bottom-3 sm:bottom-4 right-3 sm:right-4 pointer-events-auto">
+      <canvas id="minimap" width="126" height="126" class="rounded-full bg-slate-950/85 border border-white/25 shadow-xl"></canvas>
+    </div>
+
+    <!-- Сенсорное управление для телефона -->
+    <div id="mobile-controls" class="active-touch">
+      <div class="touch-cluster">
+        <button id="touch-left" class="touch-btn">
+          <span class="text-xl">◀</span>
+          <span id="txt-t-left" class="text-[10px]">ВЛЕВО</span>
+        </button>
+        <button id="touch-right" class="touch-btn">
+          <span class="text-xl">▶</span>
+          <span id="txt-t-right" class="text-[10px]">ВПРАВО</span>
+        </button>
+      </div>
+      <div class="touch-cluster">
+        <button id="touch-brake" class="touch-btn brake">
+          <span>■</span>
+          <span id="txt-t-brake" class="text-[10px]">ТОРМОЗ</span>
+        </button>
+        <button id="touch-gas" class="touch-btn gas">
+          <span class="text-base">▲</span>
+          <span id="txt-t-gas" class="text-[11px]">ГАЗ</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Главное меню -->
+  <div id="main-menu" class="fixed inset-0 z-20 overflow-y-auto bg-gradient-to-b from-slate-950/80 via-slate-950/70 to-slate-950/95 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+    <div class="w-full max-w-5xl bg-slate-900/90 border border-white/15 rounded-3xl p-4 sm:p-6 shadow-2xl">
+      <!-- Шапка меню -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+        <div>
+          <div id="menu-kicker" class="text-[11px] font-extrabold tracking-widest uppercase text-sky-400">
+            КЫРГЫЗСТАН • ВЫСОКОГОРНЫЙ ЧЕМПИОНАТ
+          </div>
+          <h1 class="font-display text-2xl sm:text-4xl font-black tracking-tight text-white mt-0.5">
+            TIAN SHAN MOTO RACING 3D
+          </h1>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <!-- Переключатель языка RU / KY -->
+          <div class="flex rounded-xl bg-slate-950 p-1 border border-white/15">
+            <button id="lang-ru" class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-sky-500 text-slate-950 cursor-pointer transition">RU</button>
+            <button id="lang-ky" class="px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-300 hover:text-white cursor-pointer transition">KY</button>
+          </div>
+
+          <button id="btn-admin-menu" class="hidden bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400 text-amber-300 text-xs font-extrabold px-3 py-2 rounded-xl cursor-pointer transition">
+            👑 Admin
+          </button>
+
+          <div class="flex items-center gap-2 bg-amber-500/15 border border-amber-400/40 rounded-2xl px-4 py-2">
+            <span class="w-6 h-6 rounded-full bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center">₸</span>
+            <span id="menu-coins" class="font-display text-lg font-black text-amber-300">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Основная сетка меню -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4">
+        <!-- Левая колонка: трассы, графика, управление -->
+        <div class="lg:col-span-5 bg-slate-950/65 border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-4">
+          <div>
+            <h2 id="lbl-tracks" class="text-sm font-extrabold uppercase tracking-wider text-sky-300 mb-2.5">
+              🏔 Выбор трассы
+            </h2>
+            <div id="track-list" class="flex flex-col gap-2"></div>
+
+            <h2 id="lbl-gfx" class="text-sm font-extrabold uppercase tracking-wider text-sky-300 mt-4 mb-2">
+              ⚙ Графика и FPS
+            </h2>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button class="gfx-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-900 border border-white/15 text-slate-300 cursor-pointer transition" data-gfx="low">
+                <span id="gfx-low-lbl">Низкая</span>
+              </button>
+              <button class="gfx-btn active py-2 px-2 rounded-xl text-xs font-bold bg-sky-600 border border-sky-400 text-white cursor-pointer transition" data-gfx="medium">
+                <span id="gfx-med-lbl">Средняя</span>
+              </button>
+              <button class="gfx-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-900 border border-white/15 text-slate-300 cursor-pointer transition" data-gfx="high">
+                <span id="gfx-high-lbl">Ультра</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="controls-box" class="bg-slate-900/80 border border-white/10 rounded-xl p-3 text-xs text-slate-300 leading-relaxed">
+            <div class="font-bold text-white mb-1" id="lbl-controls-title">Управление:</div>
+            <div id="txt-controls-pc">• <b>W / ↑</b> Газ • <b>S / ↓</b> Тормоз • <b>A/D или ←/→</b> Поворот</div>
+            <div id="txt-controls-extra">• <b>Space</b> Ручник • <b>C</b> Камера • <b>R</b> Сброс • <b>~ / F9</b> Админ</div>
+          </div>
+        </div>
+
+        <!-- Правая колонка: магазин мотоциклов, цветов, неона и дыма -->
+        <div class="lg:col-span-7 bg-slate-950/65 border border-white/10 rounded-2xl p-4 flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-2.5">
+            <h2 id="lbl-shop" class="text-sm font-extrabold uppercase tracking-wider text-amber-300">
+              🛒 Гараж и Магазин
+            </h2>
+            <span id="equipped-summary" class="text-xs text-slate-400 font-semibold"></span>
+          </div>
+
+          <div class="grid grid-cols-4 gap-1.5 mb-3">
+            <button class="shop-tab py-2 px-1 rounded-xl text-xs font-extrabold bg-sky-600 text-white border border-sky-400 cursor-pointer transition" data-tab="bikes">
+              <span id="tab-bikes">Мотоциклы</span>
+            </button>
+            <button class="shop-tab py-2 px-1 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-white/15 cursor-pointer transition" data-tab="colors">
+              <span id="tab-colors">Цвета</span>
+            </button>
+            <button class="shop-tab py-2 px-1 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-white/15 cursor-pointer transition" data-tab="neon">
+              <span id="tab-neon">Неон</span>
+            </button>
+            <button class="shop-tab py-2 px-1 rounded-xl text-xs font-extrabold bg-slate-900 text-slate-300 border border-white/15 cursor-pointer transition" data-tab="smoke">
+              <span id="tab-smoke">Дым / Шины</span>
+            </button>
+          </div>
+
+          <div id="shop-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[265px] overflow-y-auto custom-scroll pr-1"></div>
+        </div>
+      </div>
+
+      <!-- Нижняя панель старта -->
+      <div class="mt-5 flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-white/10">
+        <div id="menu-footer-note" class="text-xs text-slate-400">
+          12 гонщиков • 3 круга • Макс. скорость 92–100 км/ч • Без проваливания в горы
+        </div>
+        <button id="btn-start-race" class="w-full sm:w-auto font-display bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-black text-sm sm:text-base px-8 py-3.5 rounded-2xl shadow-lg shadow-blue-600/30 cursor-pointer transition active:scale-[0.98]">
+          ▶ <span id="txt-start-race">СТАРТ ГОНКИ</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Окно результатов финиша -->
+  <div id="finish-modal" class="fixed inset-0 z-30 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-white/15 rounded-3xl p-6 shadow-2xl">
+      <div class="text-center">
+        <div class="text-4xl mb-1">🏁</div>
+        <h2 id="finish-title" class="font-display text-2xl font-black text-amber-400">ФИНИШ!</h2>
+        <p id="finish-subtitle" class="text-sm text-slate-300 mt-1">Вы заняли 1 место!</p>
+      </div>
+
+      <div id="finish-standings" class="mt-4 max-h-60 overflow-y-auto custom-scroll flex flex-col gap-1.5 pr-1"></div>
+
+      <button id="btn-finish-menu" class="mt-5 w-full font-display bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-extrabold text-sm py-3.5 rounded-2xl cursor-pointer transition">
+        <span id="txt-back-menu">В ГЛАВНОЕ МЕНЮ</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Приватная Админ-панель владельца -->
+  <div id="admin-modal" class="fixed inset-0 z-40 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-slate-900 border border-amber-400/50 rounded-3xl p-5 sm:p-6 shadow-2xl">
+      <div class="flex items-center justify-between pb-3 border-b border-white/10">
+        <h2 class="font-display text-base sm:text-lg font-black text-amber-300">👑 ADMIN PANEL</h2>
+        <button id="btn-close-admin" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <!-- Вход по PIN владельца -->
+      <div id="admin-login-box" class="mt-4">
+        <p class="text-xs sm:text-sm text-slate-300 mb-3">
+          Введите PIN-код владельца (по умолчанию: <b class="text-amber-300">7777</b>):
+        </p>
+        <div class="flex gap-2">
+          <input id="admin-pin-input" type="password" maxlength="8" placeholder="PIN" class="flex-1 bg-slate-950 border border-white/20 focus:border-amber-400 outline-none rounded-xl px-3.5 py-2.5 text-white font-display tracking-widest text-sm" />
+          <button id="btn-admin-auth" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm px-5 py-2.5 rounded-xl cursor-pointer transition">
+            OK
+          </button>
+        </div>
+        <p id="admin-error" class="hidden text-xs text-rose-400 font-semibold mt-2">Неверный PIN-код!</p>
+      </div>
+
+      <!-- Рабочие инструменты администратора -->
+      <div id="admin-controls-box" class="hidden mt-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button id="adm-add-coins" class="bg-slate-800/90 hover:bg-slate-800 border border-amber-400/35 text-left text-xs font-bold text-amber-200 p-3 rounded-2xl cursor-pointer transition">
+            💰 +5000 монет
+          </button>
+          <button id="adm-unlock-all" class="bg-slate-800/90 hover:bg-slate-800 border border-amber-400/35 text-left text-xs font-bold text-amber-200 p-3 rounded-2xl cursor-pointer transition">
+            🔓 Открыть весь магазин
+          </button>
+          <button id="adm-teleport-road" class="bg-slate-800/90 hover:bg-slate-800 border border-sky-400/35 text-left text-xs font-bold text-sky-200 p-3 rounded-2xl cursor-pointer transition">
+            🛣️ Вернуть на центр трассы
+          </button>
+          <button id="adm-win-race" class="bg-slate-800/90 hover:bg-slate-800 border border-emerald-400/35 text-left text-xs font-bold text-emerald-200 p-3 rounded-2xl cursor-pointer transition">
+            🏆 Мгновенная победа (1 место)
+          </button>
+          <button id="adm-turbo" class="bg-slate-800/90 hover:bg-slate-800 border border-white/15 text-left text-xs font-bold text-white p-3 rounded-2xl cursor-pointer transition">
+            ⚡ Турбо-режим (160 км/ч): ВЫКЛ
+          </button>
+          <button id="adm-god" class="bg-slate-800/90 hover:bg-slate-800 border border-white/15 text-left text-xs font-bold text-white p-3 rounded-2xl cursor-pointer transition">
+            🛡️ Анти-столкновения: ВЫКЛ
+          </button>
+          <button id="adm-magnet" class="sm:col-span-2 bg-slate-800/90 hover:bg-slate-800 border border-amber-300/35 text-left text-xs font-bold text-amber-200 p-3 rounded-2xl cursor-pointer transition">
+            🧲 Собрать все монеты на трассе (+60)
+          </button>
+        </div>
+
+        <!-- Смена PIN-кода владельца -->
+        <div class="mt-4 pt-3 border-t border-white/10">
+          <div class="text-xs text-slate-400 mb-2">Сменить PIN владельца:</div>
+          <div class="flex gap-2">
+            <input id="new-pin-input" type="text" maxlength="8" placeholder="Новый PIN" class="flex-1 bg-slate-950 border border-white/15 focus:border-sky-400 outline-none rounded-xl px-3 py-2 text-xs text-white font-display" />
+            <button id="btn-save-pin" class="bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer transition">
+              Сохранить
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import * as CANNON from 'cannon-es';
+
+    // =========================================================================
+    // 0. Процедурный звук двигателя и сбора монет (Web Audio API, без внешних файлов)
+    // =========================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.osc = null;
+        this.gain = null;
+        this.muted = false;
+      }
+
+      init() {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+
+        this.ctx = new AudioCtx();
+        this.osc = this.ctx.createOscillator();
+        this.osc.type = 'sawtooth';
+        this.osc.frequency.value = 55;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 240;
+
+        this.gain = this.ctx.createGain();
+        this.gain.gain.value = 0.0;
+
+        this.osc.connect(filter);
+        filter.connect(this.gain);
+        this.gain.connect(this.ctx.destination);
+        this.osc.start();
+      }
+
+      updateEngine(speedKmh, isRacing) {
+        if (!this.ctx || !this.osc || !this.gain) return;
+        if (this.muted || !isRacing) {
+          this.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+          return;
+        }
+        const freq = 52 + speedKmh * 1.45;
+        const vol = Math.min(0.065, 0.015 + (speedKmh / 100) * 0.045);
+        this.osc.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.06);
+        this.gain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.06);
+      }
+
+      playCoin() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(880, now);
+        o.frequency.exponentialRampToValueAtTime(1320, now + 0.11);
+        g.gain.setValueAtTime(0.12, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        o.connect(g);
+        g.connect(this.ctx.destination);
+        o.start(now);
+        o.stop(now + 0.17);
+      }
+
+      toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+      }
+    }
+
+    // =========================================================================
+    // 1. Локализация (RU / KY)
+    // =========================================================================
+    const I18N = {
+      ru: {
+        kicker: 'КЫРГЫЗСТАН • ВЫСОКОГОРНЫЙ ЧЕМПИОНАТ',
+        pos: 'ПОЗИЦИЯ',
+        lap: 'КРУГ',
+        time: 'ВРЕМЯ',
+        coins: 'МОНЕТЫ',
+        soundOn: 'Звук',
+        soundOff: 'Без звука',
+        cam: 'Камера (C)',
+        gyroOff: 'Гироскоп: ВЫКЛ',
+        gyroOn: 'Гироскоп: ВКЛ',
+        reset: 'Сброс (R)',
+        menu: 'Меню',
+        kmh: 'КМ/Ч • ГОРНЫЙ РЕЖИМ',
+        tLeft: 'ВЛЕВО',
+        tRight: 'ВПРАВО',
+        tBrake: 'ТОРМОЗ',
+        tGas: 'ГАЗ',
+        tracksTitle: '🏔 Выбор трассы',
+        gfxTitle: '⚙ Графика и FPS',
+        gfxLow: 'Низкая',
+        gfxMed: 'Средняя',
+        gfxHigh: 'Ультра',
+        controlsTitle: 'Управление:',
+        controlsPc: '• <b>W / ↑</b> Газ • <b>S / ↓</b> Тормоз • <b>A/D или ←/→</b> Поворот',
+        controlsExtra: '• <b>Space</b> Ручник • <b>C</b> Камера • <b>R</b> Сброс • <b>~ / F9</b> Админ',
+        shopTitle: '🛒 Гараж и Магазин',
+        tabBikes: 'Мотоциклы',
+        tabColors: 'Цвета',
+        tabNeon: 'Неон',
+        tabSmoke: 'Дым / Шины',
+        footerNote: '12 гонщиков • 3 круга • Макс. скорость 92–100 км/ч • Без проваливания в горы',
+        startRace: 'СТАРТ ГОНКИ',
+        finishTitle: 'ФИНИШ!',
+        backMenu: 'В ГЛАВНОЕ МЕНЮ',
+        maxSpeed: 'Макс',
+        tuning: 'Тюнинг',
+        equipped: 'Выбрано',
+        equip: 'Надеть',
+        noCoins: 'Недостаточно монет!',
+        lapsSuffix: 'круга',
+        you: 'ВЫ',
+        bot: 'БОТ',
+        placeMsg: (p) => `Вы финишировали на ${p} месте!`
+      },
+      ky: {
+        kicker: 'КЫРГЫЗСТАН • БИЙИК ТОО ЧЕМПИОНАТЫ',
+        pos: 'ОРУН',
+        lap: 'АЙЛАМПА',
+        time: 'УБАКЫТ',
+        coins: 'ТЫЙЫН',
+        soundOn: 'Үн',
+        soundOff: 'Үнсүз',
+        cam: 'Камера (C)',
+        gyroOff: 'Гироскоп: ӨЧҮК',
+        gyroOn: 'Гироскоп: КҮЙҮК',
+        reset: 'Кайтаруу (R)',
+        menu: 'Меню',
+        kmh: 'КМ/СААТ • ТОО РЕЖИМИ',
+        tLeft: 'СОЛГО',
+        tRight: 'ОҢГО',
+        tBrake: 'ТОРМОЗ',
+        tGas: 'ГАЗ',
+        tracksTitle: '🏔 Трассаны тандоо',
+        gfxTitle: '⚙ Графика жана FPS',
+        gfxLow: 'Төмөн',
+        gfxMed: 'Орточо',
+        gfxHigh: 'Ультра',
+        controlsTitle: 'Башкаруу:',
+        controlsPc: '• <b>W / ↑</b> Газ • <b>S / ↓</b> Тормоз • <b>A/D же ←/→</b> Буруу',
+        controlsExtra: '• <b>Space</b> Кол тормоз • <b>C</b> Камера • <b>R</b> Жолго кайтуу • <b>~ / F9</b> Админ',
+        shopTitle: '🛒 Гараж жана Дүкөн',
+        tabBikes: 'Мотоциклдер',
+        tabColors: 'Түстөр',
+        tabNeon: 'Неон',
+        tabSmoke: 'Түтүн / Дөңгөлөк',
+        footerNote: '12 жарышчы • 3 айлампа • Макс. ылдамдык 92–100 км/саат • Тоого кирбейт',
+        startRace: 'ЖАРЫШТЫ БАШТОО',
+        finishTitle: 'МАРА!',
+        backMenu: 'БАШКЫ МЕНЮГА',
+        maxSpeed: 'Макс',
+        tuning: 'Тюнинг',
+        equipped: 'Тандалды',
+        equip: 'Кийүү',
+        noCoins: 'Тыйын жетишсиз!',
+        lapsSuffix: 'айлампа',
+        you: 'СИЗ',
+        bot: 'БОТ',
+        placeMsg: (p) => `Сиз ${p}-орунду ээледиңиз!`
+      }
+    };
+
+    // =========================================================================
+    // 2. Каталог магазина и сохранение прогресса (localStorage)
+    // =========================================================================
+    const SHOP_CATALOG = {
+      bikes: [
+        { id: 'bars', name: 'Барс 450 Эндуро', speed: 92, accel: 27, handling: 2.55, price: 0 },
+        { id: 'nomad', name: 'Nomad GT 750', speed: 96, accel: 31, handling: 2.75, price: 40 },
+        { id: 'akilbirs', name: 'Ак-Илбирс RR', speed: 99, accel: 35, handling: 2.95, price: 90 },
+        { id: 'tianshan_x', name: 'Tian-Shan Pro X', speed: 100, accel: 39, handling: 3.15, price: 160 }
+      ],
+      colors: [
+        { id: 'red', name: 'Ала-Тоо Кызыл', hex: 0xe11d48, price: 0 },
+        { id: 'cyan', name: 'Ысык-Көл Көк', hex: 0x0284c7, price: 20 },
+        { id: 'gold', name: 'Алтын Чоку', hex: 0xf59e0b, price: 35 },
+        { id: 'emerald', name: 'Арча Жашыл', hex: 0x10b981, price: 50 },
+        { id: 'stealth', name: 'Түнкү Илбирс', hex: 0x1e293b, price: 75 }
+      ],
+      neon: [
+        { id: 'none', name: 'Без неона', hex: null, price: 0 },
+        { id: 'blue', name: 'Мөңгү Неон', hex: 0x38bdf8, price: 30 },
+        { id: 'gold', name: 'Күн Нуру', hex: 0xfbbf24, price: 55 },
+        { id: 'crimson', name: 'Жалын', hex: 0xf43f5e, price: 80 }
+      ],
+      smoke: [
+        { id: 'dust', name: 'Горная пыль', hex: 0xd6d3d1, price: 0 },
+        { id: 'white', name: 'Белый дым', hex: 0xffffff, price: 25 },
+        { id: 'blue', name: 'Синий след', hex: 0x38bdf8, price: 50 },
+        { id: 'gold', name: 'Золотой дым', hex: 0xfbbf24, price: 85 }
+      ]
+    };
+
+    class ShopManager {
+      constructor() {
+        const saved = JSON.parse(localStorage.getItem('ts_moto_save_v4') || 'null');
+        this.state = saved || {
+          coins: 35,
+          lang: 'ru',
+          owned: {
+            bikes: ['bars'],
+            colors: ['red'],
+            neon: ['none'],
+            smoke: ['dust']
+          },
+          equipped: {
+            bikes: 'bars',
+            colors: 'red',
+            neon: 'none',
+            smoke: 'dust'
+          }
+        };
+      }
+
+      save() {
+        localStorage.setItem('ts_moto_save_v4', JSON.stringify(this.state));
+      }
+
+      addCoins(amount) {
+        this.state.coins += amount;
+        this.save();
+      }
+
+      unlockAll() {
+        for (const cat of Object.keys(SHOP_CATALOG)) {
+          this.state.owned[cat] = SHOP_CATALOG[cat].map(item => item.id);
+        }
+        this.save();
+      }
+
+      selectOrBuy(category, itemId) {
+        const item = SHOP_CATALOG[category].find(i => i.id === itemId);
+        if (!item) return false;
+
+        if (this.state.owned[category].includes(itemId)) {
+          this.state.equipped[category] = itemId;
+          this.save();
+          return true;
+        }
+
+        if (this.state.coins >= item.price) {
+          this.state.coins -= item.price;
+          this.state.owned[category].push(itemId);
+          this.state.equipped[category] = itemId;
+          this.save();
+          return true;
+        }
+        return false;
+      }
+
+      getEquippedConfig() {
+        return {
+          bike: SHOP_CATALOG.bikes.find(b => b.id === this.state.equipped.bikes) || SHOP_CATALOG.bikes[0],
+          color: SHOP_CATALOG.colors.find(c => c.id === this.state.equipped.colors) || SHOP_CATALOG.colors[0],
+          neon: SHOP_CATALOG.neon.find(n => n.id === this.state.equipped.neon) || SHOP_CATALOG.neon[0],
+          smoke: SHOP_CATALOG.smoke.find(s => s.id === this.state.equipped.smoke) || SHOP_CATALOG.smoke[0]
+        };
+      }
+    }
+
+    // =========================================================================
+    // 3. Приватная Админ-панель владельца (PIN по умолчанию: 7777)
+    // =========================================================================
+    class AdminManager {
+      constructor(shop, callbacks) {
+        this.shop = shop;
+        this.cb = callbacks;
+        this.pinKey = 'ts_owner_pin_v4';
+        this.authKey = 'ts_owner_auth_v4';
+
+        this.ownerPin = localStorage.getItem(this.pinKey) || '7777';
+        this.isAuthenticated = localStorage.getItem(this.authKey) === 'true';
+
+        this.turboEnabled = false;
+        this.godEnabled = false;
+
+        this.modal = document.getElementById('admin-modal');
+        this.loginBox = document.getElementById('admin-login-box');
+        this.controlsBox = document.getElementById('admin-controls-box');
+        this.pinInput = document.getElementById('admin-pin-input');
+        this.errorText = document.getElementById('admin-error');
+        this.hudBtn = document.getElementById('btn-admin-hud');
+        this.menuBtn = document.getElementById('btn-admin-menu');
+
+        this._bindEvents();
+        this._syncUI();
+      }
+
+      _bindEvents() {
+        window.addEventListener('keydown', (e) => {
+          if (e.code === 'Backquote' || e.code === 'F9') {
+            e.preventDefault();
+            this.toggle();
+          } else if (e.code === 'Escape' && !this.modal.classList.contains('hidden')) {
+            this.close();
+          }
+        });
+
+        let tapCount = 0;
+        let tapTimer = null;
+        document.getElementById('fps-counter').addEventListener('click', () => {
+          tapCount++;
+          clearTimeout(tapTimer);
+          tapTimer = setTimeout(() => { tapCount = 0; }, 750);
+          if (tapCount >= 3) {
+            tapCount = 0;
+            this.open();
+          }
+        });
+
+        this.hudBtn.addEventListener('click', () => this.open());
+        this.menuBtn.addEventListener('click', () => this.open());
+        document.getElementById('btn-close-admin').addEventListener('click', () => this.close());
+
+        const submitAuth = () => {
+          const val = (this.pinInput.value || '').trim();
+          if (val === this.ownerPin) {
+            this.isAuthenticated = true;
+            localStorage.setItem(this.authKey, 'true');
+            this.errorText.classList.add('hidden');
+            this.pinInput.value = '';
+            this._syncUI();
+            this.cb.onNotify?.('👑 Доступ владельца подтверждён!');
+          } else {
+            this.errorText.classList.remove('hidden');
+            this.pinInput.focus();
+          }
+        };
+
+        document.getElementById('btn-admin-auth').addEventListener('click', submitAuth);
+        this.pinInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submitAuth();
+        });
+
+        document.getElementById('btn-save-pin').addEventListener('click', () => {
+          const nextPin = (document.getElementById('new-pin-input').value || '').trim();
+          if (nextPin.length < 4) {
+            this.cb.onNotify?.('PIN должен быть не короче 4 символов');
+            return;
+          }
+          this.ownerPin = nextPin;
+          localStorage.setItem(this.pinKey, nextPin);
+          document.getElementById('new-pin-input').value = '';
+          this.cb.onNotify?.(`✅ Новый PIN сохранён: ${nextPin}`);
+        });
+
+        document.getElementById('adm-add-coins').addEventListener('click', () => {
+          this.shop.addCoins(5000);
+          this.cb.onStateChanged?.();
+          this.cb.onNotify?.('💰 +5000 монет начислено!');
+        });
+
+        document.getElementById('adm-unlock-all').addEventListener('click', () => {
+          this.shop.unlockAll();
+          this.cb.onStateChanged?.();
+          this.cb.onNotify?.('🔓 Весь магазин открыт!');
+        });
+
+        document.getElementById('adm-teleport-road').addEventListener('click', () => {
+          this.cb.onTeleportRoad?.();
+          this.close();
+          this.cb.onNotify?.('🛣️ Мотоцикл возвращён на центр трассы');
+        });
+
+        document.getElementById('adm-win-race').addEventListener('click', () => {
+          this.close();
+          this.cb.onInstantWin?.();
+        });
+
+        document.getElementById('adm-turbo').addEventListener('click', (e) => {
+          this.turboEnabled = !this.turboEnabled;
+          this.cb.onTurboChange?.(this.turboEnabled);
+          e.currentTarget.textContent = `⚡ Турбо-режим (160 км/ч): ${this.turboEnabled ? 'ВКЛ' : 'ВЫКЛ'}`;
+        });
+
+        document.getElementById('adm-god').addEventListener('click', (e) => {
+          this.godEnabled = !this.godEnabled;
+          this.cb.onGodChange?.(this.godEnabled);
+          e.currentTarget.textContent = `🛡️ Анти-столкновения: ${this.godEnabled ? 'ВКЛ' : 'ВЫКЛ'}`;
+        });
+
+        document.getElementById('adm-magnet').addEventListener('click', () => {
+          const collected = this.cb.onCollectAllCoins?.() || 0;
+          this.close();
+          this.cb.onNotify?.(`🧲 Собрано монет: +${collected}`);
+        });
+      }
+
+      _syncUI() {
+        if (this.isAuthenticated) {
+          this.loginBox.classList.add('hidden');
+          this.controlsBox.classList.remove('hidden');
+          this.hudBtn.classList.remove('hidden');
+          this.menuBtn.classList.remove('hidden');
+        } else {
+          this.loginBox.classList.remove('hidden');
+          this.controlsBox.classList.add('hidden');
+          this.hudBtn.classList.add('hidden');
+          this.menuBtn.classList.add('hidden');
+        }
+      }
+
+      open() {
+        this._syncUI();
+        this.errorText.classList.add('hidden');
+        this.modal.classList.remove('hidden');
+        if (!this.isAuthenticated) {
+          setTimeout(() => this.pinInput.focus(), 50);
+        }
+      }
+
+      close() {
+        this.modal.classList.add('hidden');
+      }
+
+      toggle() {
+        if (this.modal.classList.contains('hidden')) {
+          this.open();
+        } else {
+          this.close();
+        }
+      }
+    }
+
+    // =========================================================================
+    // 4. Горные трассы Тянь-Шаня и единая высота рельефа (без проваливания в горы)
+    // =========================================================================
+    const TRACKS = [
+      {
+        id: 'booma',
+        nameRu: 'Боомское ущелье',
+        nameKy: 'Боом капчыгайы',
+        laps: 3,
+        skyColor: 0x7cb3e0,
+        fogColor: 0x9ec4e3,
+        roadWidth: 16.5,
+        points: [
+          [0, 12, 0], [0, 15, -140], [80, 22, -285], [220, 31, -340],
+          [360, 38, -255], [425, 31, -105], [360, 22, 55], [235, 16, 165],
+          [90, 12, 140]
+        ]
+      },
+      {
+        id: 'ala_archa',
+        nameRu: 'Перевал Ала-Арча',
+        nameKy: 'Ала-Арча ашуусу',
+        laps: 3,
+        skyColor: 0x629fd6,
+        fogColor: 0x89b7e0,
+        roadWidth: 16.0,
+        points: [
+          [0, 18, 0], [-45, 26, -165], [65, 40, -320], [235, 52, -380],
+          [395, 44, -265], [440, 32, -85], [325, 24, 95], [155, 18, 170]
+        ]
+      },
+      {
+        id: 'son_kul',
+        nameRu: 'Серпантин Сон-Куль',
+        nameKy: 'Соң-Көл серпантини',
+        laps: 3,
+        skyColor: 0x73b0df,
+        fogColor: 0x99c5e6,
+        roadWidth: 17.0,
+        points: [
+          [0, 15, 0], [35, 19, -170], [165, 29, -310], [345, 36, -330],
+          [470, 30, -175], [425, 22, 15], [275, 16, 150], [110, 14, 150]
+        ]
+      }
+    ];
+
+    class TrackBuilder {
+      constructor(scene, trackConfig) {
+        this.scene = scene;
+        this.config = trackConfig;
+        this.roadWidth = trackConfig.roadWidth;
+        this.samples = [];
+        this.sampleCount = 650;
+
+        const vecPoints = trackConfig.points.map(p => new THREE.Vector3(p[0], p[1], p[2]));
+        this.curve = new THREE.CatmullRomCurve3(vecPoints, true, 'catmullrom', 0.5);
+        this.length = this.curve.getLength();
+
+        this._precomputeSamples();
+        this.group = new THREE.Group();
+        this.scene.add(this.group);
+
+        this._buildRoad();
+        this._buildGuardrailsAndSigns();
+        this._buildTerrainMountains();
+        this._buildRiverAndTrees();
+      }
+
+      _precomputeSamples() {
+        this.samples = [];
+        for (let i = 0; i < this.sampleCount; i++) {
+          const t = i / this.sampleCount;
+          const point = this.curve.getPointAt(t);
+          const tangent = this.curve.getTangentAt(t).normalize();
+          const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+          this.samples.push({ t, point, tangent, right });
+        }
+      }
+
+      // Непрерывное уточнение параметра t на сплайне для идеально плавной высоты без ступенек
+      _refineT(approxT, x, z) {
+        let bestT = approxT;
+        let bestDistSq = Infinity;
+        const step = 1 / (this.sampleCount * 8);
+        for (let i = -8; i <= 8; i++) {
+          let t = (approxT + i * step) % 1;
+          if (t < 0) t += 1;
+          const pt = this.curve.getPointAt(t);
+          const dx = x - pt.x;
+          const dz = z - pt.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestT = t;
+          }
+        }
+        return bestT;
+      }
+
+      getClosestRoadInfo(x, z) {
+        let bestDistSq = Infinity;
+        let bestSample = this.samples[0];
+
+        for (let i = 0; i < this.samples.length; i++) {
+          const s = this.samples[i];
+          const dx = x - s.point.x;
+          const dz = z - s.point.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestSample = s;
+          }
+        }
+
+        const refinedT = this._refineT(bestSample.t, x, z);
+        const point = this.curve.getPointAt(refinedT);
+        const tangent = this.curve.getTangentAt(refinedT).normalize();
+        const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+
+        const dx = x - point.x;
+        const dz = z - point.z;
+        const lateralOffset = dx * right.x + dz * right.z;
+
+        return {
+          t: refinedT,
+          point,
+          tangent,
+          right,
+          distance: Math.hypot(dx, dz),
+          lateralOffset
+        };
+      }
+
+      // Единая функция высоты земли: внутри дорожного коридора земля строго на 1.2м ниже асфальта (без Z-fighting)
+      getGroundHeight(x, z) {
+        const road = this.getClosestRoadInfo(x, z);
+        const roadBaseY = road.point.y - 1.2;
+        const halfClear = this.roadWidth * 0.5 + 4.5;
+
+        if (road.distance <= halfClear) {
+          return roadBaseY;
+        }
+
+        const d = road.distance - halfClear;
+        const blend = Math.min(1, Math.pow(d / 34, 1.45));
+
+        const ridge1 = Math.sin(x * 0.011) * Math.cos(z * 0.011) * 56;
+        const ridge2 = Math.abs(Math.sin(x * 0.022 + z * 0.017)) * 48;
+        const peaks = d > 22 ? Math.pow(d - 22, 1.16) * 0.45 : 0;
+        const mountainY = roadBaseY + ridge1 + ridge2 + peaks;
+
+        return THREE.MathUtils.lerp(roadBaseY, mountainY, blend);
+      }
+
+      _createRoadTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#232933';
+        ctx.fillRect(0, 0, 512, 512);
+
+        for (let i = 0; i < 4500; i++) {
+          const shade = 30 + Math.floor(Math.random() * 24);
+          ctx.fillStyle = `rgb(${shade},${shade + 3},${shade + 8})`;
+          ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+        }
+
+        // Светлые края дороги
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(10, 0, 18, 512);
+        ctx.fillRect(484, 0, 18, 512);
+
+        // Жёлтая центральная разметка
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(250, 28, 12, 184);
+        ctx.fillRect(250, 284, 12, 184);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 8;
+        return tex;
+      }
+
+      _buildRoad() {
+        const segments = 560;
+        const halfW = this.roadWidth * 0.5;
+        const positions = [];
+        const uvs = [];
+        const indices = [];
+
+        for (let i = 0; i <= segments; i++) {
+          const t = (i % segments) / segments;
+          const pt = this.curve.getPointAt(t);
+          const tan = this.curve.getTangentAt(t).normalize();
+          const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+
+          const leftPt = pt.clone().addScaledVector(right, -halfW);
+          const rightPt = pt.clone().addScaledVector(right, halfW);
+
+          // Полотно дороги приподнято на +0.42м относительно базовой линии для полного исключения мерцания
+          positions.push(leftPt.x, leftPt.y + 0.42, leftPt.z);
+          positions.push(rightPt.x, rightPt.y + 0.42, rightPt.z);
+
+          const v = (i / segments) * (this.length / 12);
+          uvs.push(0, v, 1, v);
+
+          if (i < segments) {
+            const a = i * 2;
+            const b = a + 1;
+            const c = a + 2;
+            const d = a + 3;
+            indices.push(a, b, c, b, d, c);
+          }
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+
+        const roadMesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardMaterial({
+            map: this._createRoadTexture(),
+            roughness: 0.85,
+            metalness: 0.05,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2
+          })
+        );
+        roadMesh.receiveShadow = true;
+        this.group.add(roadMesh);
+
+        // Стартово-финишная арка на уровне дорожного полотна (+0.42)
+        const startPt = this.curve.getPointAt(0);
+        const startTan = this.curve.getTangentAt(0).normalize();
+        const startYaw = Math.atan2(startTan.x, startTan.z);
+
+        const arch = new THREE.Group();
+        arch.position.set(startPt.x, startPt.y + 0.42, startPt.z);
+        arch.rotation.y = startYaw;
+
+        const pillarGeo = new THREE.BoxGeometry(0.9, 7.2, 0.9);
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0xe11d48 });
+        const leftP = new THREE.Mesh(pillarGeo, pillarMat);
+        leftP.position.set(-halfW - 0.5, 3.6, 0);
+        const rightP = new THREE.Mesh(pillarGeo, pillarMat);
+        rightP.position.set(halfW + 0.5, 3.6, 0);
+
+        const banner = new THREE.Mesh(
+          new THREE.BoxGeometry(this.roadWidth + 2.2, 1.4, 0.8),
+          new THREE.MeshStandardMaterial({ color: 0xfbbf24 })
+        );
+        banner.position.set(0, 7.0, 0);
+
+        arch.add(leftP, rightP, banner);
+        this.group.add(arch);
+      }
+
+      _buildGuardrailsAndSigns() {
+        const count = 200;
+        const postGeo = new THREE.BoxGeometry(0.45, 1.0, 2.2);
+        const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+        const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc });
+
+        const redInst = new THREE.InstancedMesh(postGeo, redMat, count);
+        const whiteInst = new THREE.InstancedMesh(postGeo, whiteMat, count);
+        const dummy = new THREE.Object3D();
+
+        let rIdx = 0;
+        let wIdx = 0;
+        const offset = this.roadWidth * 0.5 + 0.75;
+
+        for (let i = 0; i < count; i++) {
+          const t = i / count;
+          const pt = this.curve.getPointAt(t);
+          const tan = this.curve.getTangentAt(t).normalize();
+          const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+          const yaw = Math.atan2(tan.x, tan.z);
+
+          for (const side of [-1, 1]) {
+            const pos = pt.clone().addScaledVector(right, side * offset);
+            dummy.position.set(pos.x, pos.y + 0.92, pos.z);
+            dummy.rotation.set(0, yaw, 0);
+            dummy.updateMatrix();
+
+            if ((i + (side > 0 ? 1 : 0)) % 2 === 0) {
+              redInst.setMatrixAt(rIdx++, dummy.matrix);
+            } else {
+              whiteInst.setMatrixAt(wIdx++, dummy.matrix);
+            }
+          }
+        }
+        redInst.count = rIdx;
+        whiteInst.count = wIdx;
+        this.group.add(redInst, whiteInst);
+      }
+
+      _buildTerrainMountains() {
+        const size = 1500;
+        const segs = 135;
+        const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+        geo.rotateX(-Math.PI / 2);
+
+        const pos = geo.attributes.position;
+        const colors = new Float32Array(pos.count * 3);
+
+        const grassColor = new THREE.Color(0x355939);
+        const rockColor = new THREE.Color(0x646b73);
+        const snowColor = new THREE.Color(0xf8fafc);
+        const tempColor = new THREE.Color();
+
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i) + 210;
+          const z = pos.getZ(i) - 105;
+          const y = this.getGroundHeight(x, z);
+          pos.setXYZ(i, x, y, z);
+
+          if (y > 88) {
+            tempColor.copy(snowColor);
+          } else if (y > 52) {
+            tempColor.lerpColors(rockColor, snowColor, (y - 52) / 36);
+          } else {
+            tempColor.lerpColors(grassColor, rockColor, Math.max(0, Math.min(1, (y - 16) / 36)));
+          }
+
+          colors[i * 3] = tempColor.r;
+          colors[i * 3 + 1] = tempColor.g;
+          colors[i * 3 + 2] = tempColor.b;
+        }
+
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.computeVertexNormals();
+
+        const terrain = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02 })
+        );
+        terrain.receiveShadow = true;
+        this.group.add(terrain);
+      }
+
+      _buildRiverAndTrees() {
+        const riverGeo = new THREE.PlaneGeometry(1500, 1500);
+        riverGeo.rotateX(-Math.PI / 2);
+        const river = new THREE.Mesh(
+          riverGeo,
+          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.25, metalness: 0.35 })
+        );
+        river.position.set(210, 6.2, -105);
+        this.group.add(river);
+
+        const treeCount = 300;
+        const coneGeo = new THREE.ConeGeometry(2.4, 8.5, 6);
+        const coneMat = new THREE.MeshStandardMaterial({ color: 0x1b4332, roughness: 0.85 });
+        const trees = new THREE.InstancedMesh(coneGeo, coneMat, treeCount);
+        const dummy = new THREE.Object3D();
+
+        let placed = 0;
+        for (let i = 0; i < 720 && placed < treeCount; i++) {
+          const x = (Math.random() - 0.35) * 980;
+          const z = (Math.random() - 0.55) * 980;
+          const road = this.getClosestRoadInfo(x, z);
+          if (road.distance < this.roadWidth + 8) continue;
+
+          const y = this.getGroundHeight(x, z);
+          if (y < 8.5 || y > 62) continue;
+
+          const scale = 0.8 + Math.random() * 0.75;
+          dummy.position.set(x, y + 4 * scale, z);
+          dummy.scale.set(scale, scale, scale);
+          dummy.rotation.y = Math.random() * Math.PI * 2;
+          dummy.updateMatrix();
+          trees.setMatrixAt(placed++, dummy.matrix);
+        }
+        trees.count = placed;
+        this.group.add(trees);
+      }
+
+      dispose() {
+        this.scene.remove(this.group);
+      }
+    }
+
+    // =========================================================================
+    // 5. 3D-модель мотоцикла и гонщика (нижняя точка колёс ровно y=0 над асфальтом)
+    // =========================================================================
+    class MotoVisual {
+      constructor(scene, config) {
+        this.scene = scene;
+        this.group = new THREE.Group();
+        this.scene.add(this.group);
+
+        this.tiltGroup = new THREE.Group();
+        this.group.add(this.tiltGroup);
+
+        const bodyColor = config.colorHex || 0xe11d48;
+        const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.3, metalness: 0.5 });
+        const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+        const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+        const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.75 });
+
+        // Колёса радиусом 0.38 на высоте y=0.38 -> нижняя точка шины строго y=0.00!
+        const wheelRadius = 0.38;
+        const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.25, 20);
+        wheelGeo.rotateZ(Math.PI / 2);
+
+        const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.26, 14);
+        rimGeo.rotateZ(Math.PI / 2);
+
+        const spokeGeo = new THREE.BoxGeometry(0.27, 0.40, 0.04);
+
+        this.frontWheel = new THREE.Group();
+        this.frontWheel.add(
+          new THREE.Mesh(wheelGeo, tireMat),
+          new THREE.Mesh(rimGeo, rimMat),
+          new THREE.Mesh(spokeGeo, darkMat)
+        );
+        this.frontWheel.position.set(0, wheelRadius, 0.88);
+        this.tiltGroup.add(this.frontWheel);
+
+        this.rearWheel = new THREE.Group();
+        this.rearWheel.add(
+          new THREE.Mesh(wheelGeo, tireMat),
+          new THREE.Mesh(rimGeo, rimMat),
+          new THREE.Mesh(spokeGeo, darkMat)
+        );
+        this.rearWheel.position.set(0, wheelRadius, -0.84);
+        this.tiltGroup.add(this.rearWheel);
+
+        // Передняя телескопическая вилка
+        const forkGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.82, 8);
+        for (const side of [-0.15, 0.15]) {
+          const fork = new THREE.Mesh(forkGeo, rimMat);
+          fork.position.set(side, 0.74, 0.72);
+          fork.rotation.x = -0.35;
+          this.tiltGroup.add(fork);
+        }
+
+        // Двигатель и рама на высоте y = 0.72
+        const engine = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.78), darkMat);
+        engine.position.set(0, 0.56, 0.02);
+        this.tiltGroup.add(engine);
+
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 1.66), bodyMat);
+        chassis.position.set(0, 0.76, 0);
+        this.tiltGroup.add(chassis);
+
+        // Двойные выхлопные трубы и задний стоп-сигнал
+        const exhaustGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.78, 10);
+        exhaustGeo.rotateX(Math.PI / 2 - 0.16);
+        for (const side of [-0.28, 0.28]) {
+          const ex = new THREE.Mesh(exhaustGeo, rimMat);
+          ex.position.set(side, 0.58, -0.64);
+          this.tiltGroup.add(ex);
+        }
+
+        const tailLight = new THREE.Mesh(
+          new THREE.BoxGeometry(0.24, 0.09, 0.08),
+          new THREE.MeshBasicMaterial({ color: 0xef4444 })
+        );
+        tailLight.position.set(0, 0.88, -0.84);
+        this.tiltGroup.add(tailLight);
+
+        // Передний обтекатель и фара
+        const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.46, 0.68), bodyMat);
+        fairing.position.set(0, 0.96, 0.72);
+        fairing.rotation.x = 0.25;
+        this.tiltGroup.add(fairing);
+
+        const headlight = new THREE.Mesh(
+          new THREE.BoxGeometry(0.28, 0.14, 0.1),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        headlight.position.set(0, 0.98, 1.05);
+        this.tiltGroup.add(headlight);
+
+        // Руль на высоте y = 1.12
+        const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.80, 8), darkMat);
+        handlebar.rotation.z = Math.PI / 2;
+        handlebar.position.set(0, 1.12, 0.54);
+        this.tiltGroup.add(handlebar);
+
+        // Гонщик на высоте y = 1.25 и шлем на высоте y = 1.65
+        const suitMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.34), suitMat);
+        torso.position.set(0, 1.25, -0.1);
+        torso.rotation.x = 0.34;
+        this.tiltGroup.add(torso);
+
+        const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), bodyMat);
+        helmet.position.set(0, 1.65, 0.12);
+        this.tiltGroup.add(helmet);
+
+        const visor = new THREE.Mesh(
+          new THREE.BoxGeometry(0.28, 0.11, 0.12),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+        );
+        visor.position.set(0, 1.65, 0.30);
+        this.tiltGroup.add(visor);
+
+        if (config.neonHex) {
+          const neonMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.88, 1.95),
+            new THREE.MeshBasicMaterial({
+              color: config.neonHex,
+              transparent: true,
+              opacity: 0.65,
+              side: THREE.DoubleSide
+            })
+          );
+          neonMesh.rotation.x = Math.PI / 2;
+          neonMesh.position.set(0, 0.02, 0);
+          this.tiltGroup.add(neonMesh);
+        }
+      }
+
+      sync(x, y, z, yaw, pitch, lean, wheelSpin) {
+        this.group.position.set(x, y, z);
+        this.group.rotation.set(0, yaw, 0);
+        this.tiltGroup.rotation.set(pitch, 0, lean);
+        this.frontWheel.rotation.x += wheelSpin;
+        this.rearWheel.rotation.x += wheelSpin;
+      }
+
+      dispose() {
+        this.scene.remove(this.group);
+      }
+    }
+
+    // =========================================================================
+    // 6. Физика мотоцикла (Cannon-es без вертикальных рывков на полотне дороги)
+    // =========================================================================
+    class MotoPhysics {
+      constructor(trackBuilder, bikeStats) {
+        this.track = trackBuilder;
+        this.stats = bikeStats;
+        this.turboOverride = false;
+        this.godMode = false;
+
+        this.world = new CANNON.World();
+        this.world.gravity.set(0, 0, 0);
+
+        this.body = new CANNON.Body({
+          mass: 165,
+          fixedRotation: true,
+          linearDamping: 0.12
+        });
+        this.body.addShape(new CANNON.Sphere(0.55));
+        this.world.addBody(this.body);
+
+        this.yaw = 0;
+        this.pitch = 0;
+        this.lean = 0;
+        this.speedKmh = 0;
+        this.forwardSpeed = 0;
+
+        this.lap = 1;
+        this.sectorsVisited = new Set();
+        this.finished = false;
+        this.totalProgress = 0;
+
+        this.resetToTrack(0.005, 0);
+      }
+
+      resetToTrack(t = null, lateralOffset = 0) {
+        const targetT = t !== null ? t : this.track.getClosestRoadInfo(this.body.position.x, this.body.position.z).t;
+        const pt = this.track.curve.getPointAt(targetT);
+        const tan = this.track.curve.getTangentAt(targetT).normalize();
+        const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+
+        // Полотно асфальта находится на pt.y + 0.42 -> ставим колёса строго на pt.y + 0.44
+        this.body.position.set(
+          pt.x + right.x * lateralOffset,
+          pt.y + 0.44,
+          pt.z + right.z * lateralOffset
+        );
+        this.body.velocity.set(0, 0, 0);
+        this.forwardSpeed = 0;
+        this.speedKmh = 0;
+        this.lean = 0;
+        this.yaw = Math.atan2(tan.x, tan.z);
+        this.pitch = -Math.asin(THREE.MathUtils.clamp(tan.y, -0.5, 0.5));
+      }
+
+      step(dt, input, aiRacers = []) {
+        const fixedDt = Math.min(dt, 0.033);
+
+        const maxKmh = this.turboOverride ? 160 : this.stats.speed;
+        const maxSpeedMs = maxKmh / 3.6;
+        const accelMs = this.stats.accel * 0.42;
+
+        if (input.gas) {
+          this.forwardSpeed += accelMs * fixedDt;
+        } else if (input.brake) {
+          this.forwardSpeed -= accelMs * 1.45 * fixedDt;
+        } else {
+          this.forwardSpeed *= (1 - 1.4 * fixedDt);
+        }
+
+        if (input.handbrake) {
+          this.forwardSpeed *= (1 - 4.5 * fixedDt);
+        }
+
+        this.forwardSpeed = THREE.MathUtils.clamp(this.forwardSpeed, -6, maxSpeedMs);
+
+        const steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0) + (input.steerAnalog || 0);
+        const speedFactor = THREE.MathUtils.clamp(Math.abs(this.forwardSpeed) / 7, 0.25, 1.0);
+        this.yaw += steerInput * this.stats.handling * speedFactor * fixedDt;
+
+        const smoothFactor = 1 - Math.exp(-12 * fixedDt);
+        const targetLean = -steerInput * 0.42 * speedFactor;
+        this.lean = THREE.MathUtils.lerp(this.lean, targetLean, smoothFactor);
+
+        const dirX = Math.sin(this.yaw);
+        const dirZ = Math.cos(this.yaw);
+        this.body.velocity.set(dirX * this.forwardSpeed, 0, dirZ * this.forwardSpeed);
+        this.world.step(fixedDt);
+
+        const roadInfo = this.track.getClosestRoadInfo(this.body.position.x, this.body.position.z);
+        const halfRoad = this.track.roadWidth * 0.5;
+
+        // Прямая и плавная привязка к непрерывной высоте полотна (roadInfo.point.y + 0.44) без скачков
+        this.body.position.y = roadInfo.point.y + 0.44;
+        this.body.velocity.y = 0;
+
+        // Защитные отбойники вдоль краёв дороги
+        const maxOffset = halfRoad + 0.35;
+        if (Math.abs(roadInfo.lateralOffset) > maxOffset) {
+          const sign = Math.sign(roadInfo.lateralOffset);
+          this.body.position.x = roadInfo.point.x + roadInfo.right.x * sign * maxOffset;
+          this.body.position.z = roadInfo.point.z + roadInfo.right.z * sign * maxOffset;
+          this.forwardSpeed *= 0.88;
+        }
+
+        if (!this.godMode) {
+          for (const ai of aiRacers) {
+            const dx = this.body.position.x - ai.x;
+            const dz = this.body.position.z - ai.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 1.35 && dist > 0.001) {
+              const push = (1.35 - dist) * 0.6;
+              this.body.position.x += (dx / dist) * push;
+              this.body.position.z += (dz / dist) * push;
+              this.forwardSpeed *= 0.92;
+            }
+          }
+        }
+
+        const roadPitch = -Math.asin(THREE.MathUtils.clamp(roadInfo.tangent.y, -0.5, 0.5));
+        this.pitch = THREE.MathUtils.lerp(this.pitch, roadPitch, 1 - Math.exp(-10 * fixedDt));
+        this.speedKmh = Math.round(Math.abs(this.forwardSpeed) * 3.6);
+
+        this._updateLapProgress(roadInfo.t);
+      }
+
+      _updateLapProgress(t) {
+        if (t > 0.2 && t < 0.35) this.sectorsVisited.add(1);
+        if (t > 0.45 && t < 0.6) this.sectorsVisited.add(2);
+        if (t > 0.7 && t < 0.85) this.sectorsVisited.add(3);
+
+        if (t < 0.08 && this.sectorsVisited.size === 3) {
+          this.sectorsVisited.clear();
+          if (this.lap < this.track.config.laps) {
+            this.lap++;
+          } else {
+            this.finished = true;
+          }
+        }
+
+        const effectiveT = (this.sectorsVisited.size === 0 && t > 0.85) ? 0 : t;
+        this.totalProgress = (this.lap - 1) + effectiveT;
+      }
+    }
+
+    // =========================================================================
+    // 7. Монеты (подбор строго при физическом касании корпуса мотоцикла)
+    // =========================================================================
+    class CoinManager {
+      constructor(scene, trackBuilder) {
+        this.scene = scene;
+        this.track = trackBuilder;
+        this.coins = [];
+        this.group = new THREE.Group();
+        this.scene.add(this.group);
+
+        this._spawnCoins();
+      }
+
+      _spawnCoins() {
+        const geo = new THREE.CylinderGeometry(0.55, 0.55, 0.14, 16);
+        geo.rotateX(Math.PI / 2);
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0xfbbf24,
+          emissive: 0xb45309,
+          emissiveIntensity: 0.35,
+          metalness: 0.75,
+          roughness: 0.25
+        });
+
+        const totalCoins = 60;
+        for (let i = 1; i <= totalCoins; i++) {
+          const t = i / (totalCoins + 2);
+          const pt = this.track.curve.getPointAt(t);
+          const tan = this.track.curve.getTangentAt(t).normalize();
+          const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+
+          const lane = ((i % 3) - 1) * 3.6;
+          const pos = pt.clone().addScaledVector(right, lane);
+          pos.y += 1.15;
+
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.copy(pos);
+          this.group.add(mesh);
+
+          this.coins.push({ mesh, x: pos.x, y: pos.y, z: pos.z, collected: false });
+        }
+      }
+
+      update(dt, bikePos, onCollect) {
+        const hitRadius = 1.1;
+        for (const c of this.coins) {
+          if (c.collected) continue;
+          c.mesh.rotation.y += 2.6 * dt;
+
+          const dx = bikePos.x - c.x;
+          const dy = (bikePos.y + 0.7) - c.y;
+          const dz = bikePos.z - c.z;
+
+          if (dx * dx + dy * dy + dz * dz <= hitRadius * hitRadius) {
+            c.collected = true;
+            c.mesh.visible = false;
+            onCollect();
+          }
+        }
+      }
+
+      collectAll(onCollect) {
+        let count = 0;
+        for (const c of this.coins) {
+          if (!c.collected) {
+            c.collected = true;
+            c.mesh.visible = false;
+            count++;
+            onCollect();
+          }
+        }
+        return count;
+      }
+
+      dispose() {
+        this.scene.remove(this.group);
+      }
+    }
+
+    // =========================================================================
+    // 8. 11 ИИ-соперников с обгонами и позициями в гонке
+    // =========================================================================
+    const AI_NAMES = [
+      'Азамат (Нарын)', 'Бектур KG', 'Данияр Pro', 'Эрмек Rider',
+      'Нурлан 312', 'Тимур Барс', 'Санжар GT', 'Айбек Moto',
+      'Руслан Тянь-Шань', 'Канат Speed', 'Алмаз Ысык-Көл'
+    ];
+    const AI_COLORS = [0x0284c7, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899, 0x14b8a6, 0xf97316];
+
+    class AIRacerManager {
+      constructor(scene, trackBuilder, count = 11) {
+        this.scene = scene;
+        this.track = trackBuilder;
+        this.racers = [];
+
+        for (let i = 0; i < count; i++) {
+          const startT = 0.012 + Math.floor(i / 2) * 0.007;
+          const lane = (i % 2 === 0 ? -1 : 1) * (2.2 + (i % 3) * 1.4);
+          const colorHex = AI_COLORS[i % AI_COLORS.length];
+
+          const visual = new MotoVisual(scene, { colorHex, neonHex: null });
+          const pt = trackBuilder.curve.getPointAt(startT);
+          const tan = trackBuilder.curve.getTangentAt(startT).normalize();
+          const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+
+          const x = pt.x + right.x * lane;
+          const y = pt.y + 0.44;
+          const z = pt.z + right.z * lane;
+          const yaw = Math.atan2(tan.x, tan.z);
+          const pitch = -Math.asin(THREE.MathUtils.clamp(tan.y, -0.5, 0.5));
+
+          visual.sync(x, y, z, yaw, pitch, 0, 0);
+
+          this.racers.push({
+            id: i,
+            name: AI_NAMES[i % AI_NAMES.length],
+            visual,
+            t: startT,
+            lap: 1,
+            baseLane: lane,
+            currentLane: lane,
+            speedMs: (76 + (i % 5) * 3.8) / 3.6,
+            x,
+            y,
+            z,
+            yaw,
+            totalProgress: startT
+          });
+        }
+      }
+
+      update(dt, playerPos) {
+        const trackLen = this.track.length;
+
+        for (const r of this.racers) {
+          const distToPlayer = Math.hypot(r.x - playerPos.x, r.z - playerPos.z);
+          const targetLane = distToPlayer < 8 ? -r.baseLane : r.baseLane;
+          r.currentLane = THREE.MathUtils.lerp(r.currentLane, targetLane, 2.2 * dt);
+
+          r.t += (r.speedMs * dt) / trackLen;
+          if (r.t >= 1) {
+            r.t -= 1;
+            r.lap++;
+          }
+
+          const pt = this.track.curve.getPointAt(r.t);
+          const tan = this.track.curve.getTangentAt(r.t).normalize();
+          const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+
+          r.x = pt.x + right.x * r.currentLane;
+          r.y = pt.y + 0.44;
+          r.z = pt.z + right.z * r.currentLane;
+          r.yaw = Math.atan2(tan.x, tan.z);
+          r.totalProgress = (r.lap - 1) + r.t;
+
+          const pitch = -Math.asin(THREE.MathUtils.clamp(tan.y, -0.5, 0.5));
+          r.visual.sync(r.x, r.y, r.z, r.yaw, pitch, 0, r.speedMs * dt * 2.5);
+        }
+      }
+
+      dispose() {
+        for (const r of this.racers) r.visual.dispose();
+      }
+    }
+
+    // =========================================================================
+    // 9. Интерфейс (Меню, Магазин, HUD, Финиш, Админ-панель, RU/KY)
+    // =========================================================================
+    class UIManager {
+      constructor(shop, callbacks) {
+        this.shop = shop;
+        this.cb = callbacks;
+        this.activeTab = 'bikes';
+        this.selectedTrackId = TRACKS[0].id;
+        this.gfxQuality = 'medium';
+
+        this._bindEvents();
+
+        this.admin = new AdminManager(this.shop, {
+          onNotify: (msg) => this.showToast(msg),
+          onStateChanged: () => {
+            this.refreshAll();
+            this.cb.onShopUpdated?.();
+          },
+          onTeleportRoad: () => this.cb.onResetBike?.(),
+          onInstantWin: () => this.cb.onAdminWin?.(),
+          onTurboChange: (enabled) => this.cb.onToggleTurbo?.(enabled),
+          onGodChange: (enabled) => this.cb.onToggleGod?.(enabled),
+          onCollectAllCoins: () => this.cb.onCollectAllCoins?.()
+        });
+
+        this.refreshAll();
+      }
+
+      t() {
+        return I18N[this.shop.state.lang] || I18N.ru;
+      }
+
+      _bindEvents() {
+        document.getElementById('lang-ru').addEventListener('click', () => {
+          this.shop.state.lang = 'ru';
+          this.shop.save();
+          this.refreshAll();
+        });
+
+        document.getElementById('lang-ky').addEventListener('click', () => {
+          this.shop.state.lang = 'ky';
+          this.shop.save();
+          this.refreshAll();
+        });
+
+        document.querySelectorAll('.gfx-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            document.querySelectorAll('.gfx-btn').forEach(b => {
+              b.classList.remove('active', 'bg-sky-600', 'border-sky-400', 'text-white');
+              b.classList.add('bg-slate-900', 'border-white/15', 'text-slate-300');
+            });
+            btn.classList.remove('bg-slate-900', 'border-white/15', 'text-slate-300');
+            btn.classList.add('active', 'bg-sky-600', 'border-sky-400', 'text-white');
+            this.gfxQuality = btn.dataset.gfx;
+            this.cb.onGfxChange?.(this.gfxQuality);
+          });
+        });
+
+        document.querySelectorAll('.shop-tab').forEach(btn => {
+          btn.addEventListener('click', () => {
+            document.querySelectorAll('.shop-tab').forEach(b => {
+              b.classList.remove('bg-sky-600', 'border-sky-400', 'text-white');
+              b.classList.add('bg-slate-900', 'border-white/15', 'text-slate-300');
+            });
+            btn.classList.remove('bg-slate-900', 'border-white/15', 'text-slate-300');
+            btn.classList.add('bg-sky-600', 'border-sky-400', 'text-white');
+            this.activeTab = btn.dataset.tab;
+            this.renderShop();
+          });
+        });
+
+        document.getElementById('btn-start-race').addEventListener('click', () => {
+          document.getElementById('main-menu').classList.add('hidden');
+          document.getElementById('hud').classList.remove('hidden');
+          this.cb.onStartRace?.(this.selectedTrackId);
+        });
+
+        document.getElementById('btn-menu').addEventListener('click', () => {
+          document.getElementById('hud').classList.add('hidden');
+          document.getElementById('main-menu').classList.remove('hidden');
+          this.refreshAll();
+          this.cb.onBackToMenu?.();
+        });
+
+        document.getElementById('btn-finish-menu').addEventListener('click', () => {
+          document.getElementById('finish-modal').classList.add('hidden');
+          document.getElementById('hud').classList.add('hidden');
+          document.getElementById('main-menu').classList.remove('hidden');
+          this.refreshAll();
+          this.cb.onBackToMenu?.();
+        });
+
+        document.getElementById('btn-sound').addEventListener('click', () => this.cb.onToggleSound?.());
+        document.getElementById('btn-cam').addEventListener('click', () => this.cb.onCycleCamera?.());
+        document.getElementById('btn-reset').addEventListener('click', () => this.cb.onResetBike?.());
+        document.getElementById('btn-gyro').addEventListener('click', () => this.cb.onToggleGyro?.());
+      }
+
+      refreshAll() {
+        const tr = this.t();
+        const isKy = this.shop.state.lang === 'ky';
+
+        document.getElementById('lang-ru').className = isKy
+          ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-300 hover:text-white cursor-pointer transition'
+          : 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-sky-500 text-slate-950 cursor-pointer transition';
+        document.getElementById('lang-ky').className = isKy
+          ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-sky-500 text-slate-950 cursor-pointer transition'
+          : 'px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-300 hover:text-white cursor-pointer transition';
+
+        document.getElementById('menu-kicker').textContent = tr.kicker;
+        document.getElementById('lbl-pos').textContent = tr.pos;
+        document.getElementById('lbl-lap').textContent = tr.lap;
+        document.getElementById('lbl-time').textContent = tr.time;
+        document.getElementById('lbl-coins').textContent = tr.coins;
+        document.getElementById('txt-cam').textContent = tr.cam;
+        document.getElementById('txt-reset').textContent = tr.reset;
+        document.getElementById('txt-menu').textContent = tr.menu;
+        document.getElementById('txt-kmh').textContent = tr.kmh;
+        document.getElementById('txt-t-left').textContent = tr.tLeft;
+        document.getElementById('txt-t-right').textContent = tr.tRight;
+        document.getElementById('txt-t-brake').textContent = tr.tBrake;
+        document.getElementById('txt-t-gas').textContent = tr.tGas;
+        document.getElementById('lbl-tracks').textContent = tr.tracksTitle;
+        document.getElementById('lbl-gfx').textContent = tr.gfxTitle;
+        document.getElementById('gfx-low-lbl').textContent = tr.gfxLow;
+        document.getElementById('gfx-med-lbl').textContent = tr.gfxMed;
+        document.getElementById('gfx-high-lbl').textContent = tr.gfxHigh;
+        document.getElementById('lbl-controls-title').textContent = tr.controlsTitle;
+        document.getElementById('txt-controls-pc').innerHTML = tr.controlsPc;
+        document.getElementById('txt-controls-extra').innerHTML = tr.controlsExtra;
+        document.getElementById('lbl-shop').textContent = tr.shopTitle;
+        document.getElementById('tab-bikes').textContent = tr.tabBikes;
+        document.getElementById('tab-colors').textContent = tr.tabColors;
+        document.getElementById('tab-neon').textContent = tr.tabNeon;
+        document.getElementById('tab-smoke').textContent = tr.tabSmoke;
+        document.getElementById('menu-footer-note').textContent = tr.footerNote;
+        document.getElementById('txt-start-race').textContent = tr.startRace;
+        document.getElementById('finish-title').textContent = tr.finishTitle;
+        document.getElementById('txt-back-menu').textContent = tr.backMenu;
+
+        document.getElementById('menu-coins').textContent = this.shop.state.coins;
+        document.getElementById('hud-coins').textContent = this.shop.state.coins;
+
+        const eq = this.shop.getEquippedConfig();
+        document.getElementById('equipped-summary').textContent = `${eq.bike.name} • ${eq.color.name}`;
+
+        this.renderTracks();
+        this.renderShop();
+      }
+
+      renderTracks() {
+        const tr = this.t();
+        const isKy = this.shop.state.lang === 'ky';
+        const list = document.getElementById('track-list');
+        list.innerHTML = '';
+
+        for (const item of TRACKS) {
+          const active = item.id === this.selectedTrackId;
+          const el = document.createElement('div');
+          el.className = `flex items-center justify-between px-3.5 py-2.5 rounded-xl border cursor-pointer transition ${
+            active
+              ? 'bg-sky-500/20 border-sky-400 text-white'
+              : 'bg-slate-900/80 border-white/10 text-slate-300 hover:border-white/25'
+          }`;
+          const title = isKy ? item.nameKy : item.nameRu;
+          el.innerHTML = `<span class="text-xs sm:text-sm font-bold">🏔 ${title}</span><span class="text-xs text-sky-300 font-bold">${item.laps} ${tr.lapsSuffix}</span>`;
+          el.addEventListener('click', () => {
+            this.selectedTrackId = item.id;
+            this.renderTracks();
+          });
+          list.appendChild(el);
+        }
+      }
+
+      renderShop() {
+        const tr = this.t();
+        const grid = document.getElementById('shop-grid');
+        grid.innerHTML = '';
+
+        const items = SHOP_CATALOG[this.activeTab];
+        const owned = this.shop.state.owned[this.activeTab];
+        const equippedId = this.shop.state.equipped[this.activeTab];
+
+        for (const item of items) {
+          const isOwned = owned.includes(item.id);
+          const isEquipped = equippedId === item.id;
+
+          const card = document.createElement('div');
+          card.className = `p-3 rounded-2xl border flex flex-col justify-between gap-2.5 ${
+            isEquipped ? 'bg-emerald-950/35 border-emerald-400/60' : 'bg-slate-900/85 border-white/10'
+          }`;
+
+          const sub = item.speed ? `${tr.maxSpeed}: ${item.speed} км/ч` : tr.tuning;
+          const btnLabel = isEquipped ? tr.equipped : (isOwned ? tr.equip : `₸ ${item.price}`);
+          const btnStyle = isEquipped
+            ? 'bg-emerald-500 text-slate-950'
+            : (isOwned ? 'bg-slate-700 hover:bg-slate-600 text-white' : 'bg-amber-400 hover:bg-amber-300 text-slate-950');
+
+          card.innerHTML = `
+            <div>
+              <div class="text-xs sm:text-sm font-extrabold text-white">${item.name}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${sub}</div>
+            </div>
+            <button class="w-full py-2 rounded-xl text-xs font-black cursor-pointer transition ${btnStyle}">${btnLabel}</button>
+          `;
+
+          card.querySelector('button').addEventListener('click', () => {
+            if (this.shop.selectOrBuy(this.activeTab, item.id)) {
+              this.refreshAll();
+              this.cb.onShopUpdated?.();
+            } else {
+              this.showToast(tr.noCoins);
+            }
+          });
+
+          grid.appendChild(card);
+        }
+      }
+
+      showToast(text) {
+        const banner = document.getElementById('toast-banner');
+        const label = document.getElementById('toast-text');
+        label.textContent = text;
+        banner.classList.remove('hidden');
+        clearTimeout(this._toastTimer);
+        this._toastTimer = setTimeout(() => banner.classList.add('hidden'), 2400);
+      }
+
+      updateHUD(data) {
+        document.getElementById('hud-pos').textContent = data.place;
+        document.getElementById('hud-lap').textContent = data.lap;
+        document.getElementById('hud-coins').textContent = data.coins;
+        document.getElementById('hud-speed').textContent = data.speed;
+
+        const maxCap = data.turbo ? 160 : 100;
+        const pct = Math.min(100, Math.round((data.speed / maxCap) * 100));
+        document.getElementById('hud-speed-bar').style.width = `${pct}%`;
+
+        const mins = Math.floor(data.time / 60).toString().padStart(2, '0');
+        const secs = (data.time % 60).toFixed(1).padStart(4, '0');
+        document.getElementById('hud-time').textContent = `${mins}:${secs}`;
+      }
+
+      showFinish(standings) {
+        const tr = this.t();
+        const modal = document.getElementById('finish-modal');
+        const box = document.getElementById('finish-standings');
+        const playerRank = standings.findIndex(s => s.isPlayer) + 1;
+
+        document.getElementById('finish-subtitle').textContent = tr.placeMsg(playerRank);
+        box.innerHTML = standings.map((s, idx) => `
+          <div class="flex items-center justify-between px-3.5 py-2 rounded-xl text-xs sm:text-sm ${
+            s.isPlayer
+              ? 'bg-sky-500/20 border border-sky-400 text-white font-extrabold'
+              : 'bg-slate-800/75 text-slate-200'
+          }">
+            <span>#${idx + 1} ${s.name}</span>
+            <span class="text-xs uppercase font-bold ${s.isPlayer ? 'text-sky-300' : 'text-slate-400'}">${s.isPlayer ? tr.you : tr.bot}</span>
+          </div>
+        `).join('');
+
+        modal.classList.remove('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 10. Главный игровой цикл (Three.js + Cannon-es + разблокированный FPS)
+    // =========================================================================
+    class TianShanMotoGame {
+      constructor() {
+        this.canvas = document.getElementById('game-canvas');
+        this.renderer = new THREE.WebGLRenderer({
+          canvas: this.canvas,
+          antialias: true,
+          powerPreference: 'high-performance'
+        });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+
+        this.scene = new THREE.Scene();
+        this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.3, 1700);
+        this.camDistances = [5.4, 7.6, 3.8];
+        this.camHeights = [2.4, 3.3, 1.65];
+        this.camIdx = 0;
+
+        this._setupLights();
+
+        this.sound = new SoundEngine();
+        this.shop = new ShopManager();
+        this.input = { gas: false, brake: false, left: false, right: false, handbrake: false, steerAnalog: 0 };
+        this.gyroEnabled = false;
+        this.isRacing = false;
+        this.isCountdown = false;
+        this.raceTime = 0;
+        this.currentTrackCfg = TRACKS[0];
+
+        this.ui = new UIManager(this.shop, {
+          onStartRace: (trackId) => this.startRace(trackId),
+          onBackToMenu: () => {
+            this.isRacing = false;
+            this.isCountdown = false;
+            document.getElementById('countdown-overlay').classList.add('hidden');
+          },
+          onGfxChange: (q) => this.applyGraphics(q),
+          onToggleSound: () => this.toggleSound(),
+          onCycleCamera: () => {
+            this.camIdx = (this.camIdx + 1) % this.camDistances.length;
+          },
+          onResetBike: () => {
+            if (this.physics) {
+              this.physics.resetToTrack();
+              const p = this.physics.body.position;
+              this.playerVisual.sync(p.x, p.y, p.z, this.physics.yaw, this.physics.pitch, 0, 0);
+            }
+          },
+          onToggleGyro: () => this.toggleGyro(),
+          onAdminWin: () => this.finishRace(true),
+          onShopUpdated: () => this.refreshBikeAppearance(),
+          onToggleTurbo: (enabled) => {
+            if (this.physics) this.physics.turboOverride = enabled;
+          },
+          onToggleGod: (enabled) => {
+            if (this.physics) this.physics.godMode = enabled;
+          },
+          onCollectAllCoins: () => {
+            if (!this.coinManager) return 0;
+            const n = this.coinManager.collectAll(() => this.shop.addCoins(1));
+            this.ui.refreshAll();
+            return n;
+          }
+        });
+
+        this._bindControls();
+        this._initParticles();
+        this.buildWorld(this.currentTrackCfg);
+
+        this.lastTime = performance.now();
+        this.fpsFrames = 0;
+        this.fpsTimer = 0;
+        requestAnimationFrame((t) => this.loop(t));
+      }
+
+      _setupLights() {
+        const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 1.08);
+        this.scene.add(hemi);
+
+        const sun = new THREE.DirectionalLight(0xfffbeb, 1.55);
+        sun.position.set(170, 270, 130);
+        this.scene.add(sun);
+      }
+
+      applyGraphics(quality) {
+        if (quality === 'low') {
+          this.renderer.setPixelRatio(1);
+        } else if (quality === 'medium') {
+          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        } else {
+          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        }
+      }
+
+      toggleSound() {
+        const tr = this.ui.t();
+        const muted = this.sound.toggleMute();
+        document.getElementById('txt-sound').textContent = muted ? tr.soundOff : tr.soundOn;
+      }
+
+      _initParticles() {
+        const count = 64;
+        const geo = new THREE.SphereGeometry(0.18, 6, 6);
+        this.smokeMat = new THREE.MeshBasicMaterial({ color: 0xd6d3d1, transparent: true, opacity: 0.45 });
+        this.smokePool = [];
+        for (let i = 0; i < count; i++) {
+          const m = new THREE.Mesh(geo, this.smokeMat);
+          m.visible = false;
+          this.scene.add(m);
+          this.smokePool.push({ mesh: m, life: 0 });
+        }
+        this.smokeIdx = 0;
+      }
+
+      spawnSmoke(x, y, z) {
+        const p = this.smokePool[this.smokeIdx];
+        this.smokeIdx = (this.smokeIdx + 1) % this.smokePool.length;
+        p.mesh.position.set(x + (Math.random() - 0.5) * 0.25, y + 0.15, z + (Math.random() - 0.5) * 0.25);
+        p.mesh.scale.setScalar(0.6);
+        p.mesh.visible = true;
+        p.life = 0.45;
+      }
+
+      refreshBikeAppearance() {
+        if (!this.physics || !this.playerVisual) return;
+        const eq = this.shop.getEquippedConfig();
+        const pos = this.physics.body.position;
+        this.playerVisual.dispose();
+        this.playerVisual = new MotoVisual(this.scene, {
+          colorHex: eq.color.hex,
+          neonHex: eq.neon.hex
+        });
+        this.playerVisual.sync(pos.x, pos.y, pos.z, this.physics.yaw, this.physics.pitch, this.physics.lean, 0);
+        this.smokeMat.color.setHex(eq.smoke.hex);
+        this.physics.stats = eq.bike;
+      }
+
+      buildWorld(trackConfig) {
+        this.currentTrackCfg = trackConfig;
+        if (this.track) this.track.dispose();
+        if (this.playerVisual) this.playerVisual.dispose();
+        if (this.coinManager) this.coinManager.dispose();
+        if (this.aiManager) this.aiManager.dispose();
+
+        this.scene.background = new THREE.Color(trackConfig.skyColor);
+        this.scene.fog = new THREE.FogExp2(trackConfig.fogColor, 0.00135);
+
+        const eq = this.shop.getEquippedConfig();
+        this.smokeMat.color.setHex(eq.smoke.hex);
+
+        this.track = new TrackBuilder(this.scene, trackConfig);
+        this.playerVisual = new MotoVisual(this.scene, {
+          colorHex: eq.color.hex,
+          neonHex: eq.neon.hex
+        });
+        this.physics = new MotoPhysics(this.track, eq.bike);
+
+        const startPos = this.physics.body.position;
+        this.playerVisual.sync(startPos.x, startPos.y, startPos.z, this.physics.yaw, this.physics.pitch, 0, 0);
+
+        if (this.ui?.admin) {
+          this.physics.turboOverride = this.ui.admin.turboEnabled;
+          this.physics.godMode = this.ui.admin.godEnabled;
+        }
+        this.coinManager = new CoinManager(this.scene, this.track);
+        this.aiManager = new AIRacerManager(this.scene, this.track, 11);
+      }
+
+      startRace(trackId) {
+        this.sound.init();
+        const cfg = TRACKS.find(t => t.id === trackId) || TRACKS[0];
+        this.buildWorld(cfg);
+        this.raceTime = 0;
+        this.isRacing = false;
+        this.isCountdown = true;
+
+        const overlay = document.getElementById('countdown-overlay');
+        const numEl = document.getElementById('countdown-num');
+        overlay.classList.remove('hidden');
+
+        const steps = ['3', '2', '1', 'GO!'];
+        let idx = 0;
+        numEl.textContent = steps[idx];
+
+        clearInterval(this._cdTimer);
+        this._cdTimer = setInterval(() => {
+          idx++;
+          if (idx < steps.length) {
+            numEl.textContent = steps[idx];
+            if (steps[idx] === 'GO!') {
+              this.isRacing = true;
+              this.isCountdown = false;
+              setTimeout(() => overlay.classList.add('hidden'), 550);
+            }
+          } else {
+            clearInterval(this._cdTimer);
+          }
+        }, 700);
+      }
+
+      finishRace(forceWin = false) {
+        if (!this.isRacing && !forceWin) return;
+        this.isRacing = false;
+        this.isCountdown = false;
+
+        const list = [
+          { name: 'Игрок / Оюнчу', isPlayer: true, progress: forceWin ? 999 : this.physics.totalProgress },
+          ...this.aiManager.racers.map(r => ({ name: r.name, isPlayer: false, progress: r.totalProgress }))
+        ];
+        list.sort((a, b) => b.progress - a.progress);
+        this.ui.showFinish(list);
+      }
+
+      toggleGyro() {
+        const tr = this.ui.t();
+        this.gyroEnabled = !this.gyroEnabled;
+        document.getElementById('txt-gyro').textContent = this.gyroEnabled ? tr.gyroOn : tr.gyroOff;
+        if (!this.gyroEnabled) this.input.steerAnalog = 0;
+      }
+
+      _bindControls() {
+        window.addEventListener('resize', () => {
+          this.camera.aspect = window.innerWidth / window.innerHeight;
+          this.camera.updateProjectionMatrix();
+          this.renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (e.code === 'KeyW' || e.code === 'ArrowUp') this.input.gas = true;
+          if (e.code === 'KeyS' || e.code === 'ArrowDown') this.input.brake = true;
+          if (e.code === 'KeyA' || e.code === 'ArrowLeft') this.input.left = true;
+          if (e.code === 'KeyD' || e.code === 'ArrowRight') this.input.right = true;
+          if (e.code === 'Space') this.input.handbrake = true;
+          if (e.code === 'KeyC') this.camIdx = (this.camIdx + 1) % this.camDistances.length;
+          if (e.code === 'KeyR' && this.isRacing) this.physics.resetToTrack();
+        });
+
+        window.addEventListener('keyup', (e) => {
+          if (e.code === 'KeyW' || e.code === 'ArrowUp') this.input.gas = false;
+          if (e.code === 'KeyS' || e.code === 'ArrowDown') this.input.brake = false;
+          if (e.code === 'KeyA' || e.code === 'ArrowLeft') this.input.left = false;
+          if (e.code === 'KeyD' || e.code === 'ArrowRight') this.input.right = false;
+          if (e.code === 'Space') this.input.handbrake = false;
+        });
+
+        const bindTouch = (id, key) => {
+          const el = document.getElementById(id);
+          const release = () => {
+            this.input[key] = false;
+            el.classList.remove('pressed');
+          };
+          el.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            this.sound.init();
+            this.input[key] = true;
+            el.classList.add('pressed');
+          });
+          el.addEventListener('pointerup', release);
+          el.addEventListener('pointercancel', release);
+          el.addEventListener('pointerleave', release);
+        };
+        bindTouch('touch-gas', 'gas');
+        bindTouch('touch-brake', 'brake');
+        bindTouch('touch-left', 'left');
+        bindTouch('touch-right', 'right');
+
+        window.addEventListener('deviceorientation', (e) => {
+          if (!this.gyroEnabled || e.gamma === null) return;
+          this.input.steerAnalog = THREE.MathUtils.clamp(-e.gamma / 28, -1, 1);
+        });
+      }
+
+      _updateCamera(dt) {
+        const pos = this.physics.body.position;
+        const dist = this.camDistances[this.camIdx];
+        const height = this.camHeights[this.camIdx];
+
+        const idealX = pos.x - Math.sin(this.physics.yaw) * dist;
+        const idealZ = pos.z - Math.cos(this.physics.yaw) * dist;
+        const groundAtCam = this.track.getGroundHeight(idealX, idealZ);
+        const idealY = Math.max(pos.y + height, groundAtCam + 1.85);
+
+        const camSmooth = 1 - Math.exp(-14 * dt);
+        this.camera.position.lerp(new THREE.Vector3(idealX, idealY, idealZ), camSmooth);
+
+        const targetLook = new THREE.Vector3(
+          pos.x + Math.sin(this.physics.yaw) * 6.5,
+          pos.y + 1.25,
+          pos.z + Math.cos(this.physics.yaw) * 6.5
+        );
+        if (!this._camLookAt) {
+          this._camLookAt = targetLook.clone();
+        } else {
+          this._camLookAt.lerp(targetLook, camSmooth);
+        }
+        this.camera.lookAt(this._camLookAt);
+      }
+
+      _drawMinimap() {
+        const canvas = document.getElementById('minimap');
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, 126, 126);
+
+        const mapPoint = (x, z) => ({
+          mx: 63 + (x - 210) * 0.145,
+          my: 63 + (z + 100) * 0.145
+        });
+
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        this.track.samples.forEach((s, idx) => {
+          const p = mapPoint(s.point.x, s.point.z);
+          if (idx === 0) ctx.moveTo(p.mx, p.my);
+          else ctx.lineTo(p.mx, p.my);
+        });
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fbbf24';
+        for (const r of this.aiManager.racers) {
+          const p = mapPoint(r.x, r.z);
+          ctx.beginPath();
+          ctx.arc(p.mx, p.my, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const pp = mapPoint(this.physics.body.position.x, this.physics.body.position.z);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(pp.mx, pp.my, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      loop(now) {
+        requestAnimationFrame((t) => this.loop(t));
+
+        const dt = Math.min((now - this.lastTime) / 1000, 0.05);
+        this.lastTime = now;
+
+        this.fpsFrames++;
+        this.fpsTimer += dt;
+        if (this.fpsTimer >= 0.45) {
+          const fps = Math.round(this.fpsFrames / this.fpsTimer);
+          document.getElementById('fps-counter').textContent = `FPS: ${fps}`;
+          this.fpsFrames = 0;
+          this.fpsTimer = 0;
+        }
+
+        if (this.isRacing) {
+          this.raceTime += dt;
+          this.physics.step(dt, this.input, this.aiManager.racers);
+
+          const pos = this.physics.body.position;
+          this.playerVisual.sync(
+            pos.x, pos.y, pos.z,
+            this.physics.yaw, this.physics.pitch, this.physics.lean,
+            this.physics.forwardSpeed * dt * 2.5
+          );
+
+          if (this.physics.speedKmh > 18 && Math.random() < 0.45) {
+            this.spawnSmoke(
+              pos.x - Math.sin(this.physics.yaw) * 0.9,
+              pos.y,
+              pos.z - Math.cos(this.physics.yaw) * 0.9
+            );
+          }
+
+          this.aiManager.update(dt, pos);
+
+          this.coinManager.update(dt, pos, () => {
+            this.shop.addCoins(1);
+            this.sound.playCoin();
+          });
+
+          let place = 1;
+          for (const r of this.aiManager.racers) {
+            if (r.totalProgress > this.physics.totalProgress) place++;
+          }
+
+          this.ui.updateHUD({
+            place,
+            total: this.aiManager.racers.length + 1,
+            lap: this.physics.lap,
+            maxLaps: this.track.config.laps,
+            time: this.raceTime,
+            coins: this.shop.state.coins,
+            speed: this.physics.speedKmh,
+            turbo: this.physics.turboOverride
+          });
+
+          this._drawMinimap();
+
+          if (this.physics.finished) {
+            this.finishRace(false);
+          }
+        } else if (!this.isCountdown) {
+          this.physics.yaw += 0.14 * dt;
+          const pos = this.physics.body.position;
+          this.playerVisual.sync(pos.x, pos.y, pos.z, this.physics.yaw, this.physics.pitch, 0, 0);
+        }
+
+        this.sound.updateEngine(this.physics.speedKmh, this.isRacing);
+
+        for (const p of this.smokePool) {
+          if (!p.mesh.visible) continue;
+          p.life -= dt;
+          p.mesh.position.y += 0.6 * dt;
+          p.mesh.scale.addScalar(1.4 * dt);
+          if (p.life <= 0) p.mesh.visible = false;
+        }
+
+        this._updateCamera(dt);
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+
+    window.addEventListener('load', () => {
+      new TianShanMotoGame();
+    });
+  </script>
+</body>
+</html>
